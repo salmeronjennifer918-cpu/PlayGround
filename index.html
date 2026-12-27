@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+  <title>Velocità — 3D Bike Run</title>
+  <style>
+    :html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101313;font-family:Inter,Arial,sans-serif;touch-action:none}
+    html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101313;font-family:Inter,Arial,sans-serif;touch-action:none}
+    canvas{display:block;width:100%;height:100%}
+    #hud{position:fixed;inset:0;pointer-events:none;color:#fff}
+    .top{position:absolute;top:max(18px,env(safe-area-inset-top));left:max(22px,env(safe-area-inset-left));right:max(22px,env(safe-area-inset-right));display:flex;justify-content:space-between;align-items:flex-start}
+    .brand{font-size:12px;letter-spacing:.34em;font-weight:800;text-transform:uppercase}.brand b{color:#dfff00}
+    .speed{font-size:17px;font-weight:800;text-align:right}.speed span{display:block;font-size:10px;letter-spacing:.22em;color:#b9c0bc;margin-bottom:3px}
+    #distance{position:absolute;left:50%;top:max(20px,env(safe-area-inset-top));transform:translateX(-50%);text-align:center;font-size:11px;font-weight:800;letter-spacing:.18em;color:#d4dad6}#distance b{display:block;font-size:24px;letter-spacing:-.04em;color:#fff}
+    #boost{position:absolute;left:50%;bottom:max(25px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(280px,42vw);height:5px;border-radius:20px;background:rgba(255,255,255,.16);overflow:hidden}#boost i{display:block;height:100%;width:100%;background:#dfff00;box-shadow:0 0 14px #dfff00}
+    #hint{position:absolute;left:50%;bottom:max(42px,env(safe-area-inset-bottom));transform:translateX(-50%);font-size:9px;font-weight:800;letter-spacing:.2em;color:#dfe5e1;white-space:nowrap}
+    #start,#crash{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:linear-gradient(90deg,rgba(10,13,12,.88),rgba(10,13,12,.28),rgba(10,13,12,.88));pointer-events:auto}
+    #start h1,#crash h1{font-size:clamp(48px,8vw,112px);line-height:.82;margin:0 0 24px;letter-spacing:-.07em;text-transform:uppercase;font-style:italic}#start h1 em,#crash h1 em{color:#dfff00;font-style:inherit}
+    #start p,#crash p{font-size:11px;font-weight:800;letter-spacing:.25em;text-transform:uppercase;color:#ccd3cf;margin-bottom:24px}
+    button{border:0;border-radius:999px;padding:15px 24px;background:#dfff00;color:#151815;font-weight:900;font-size:11px;letter-spacing:.16em;text-transform:uppercase;cursor:pointer;box-shadow:0 10px 30px rgba(223,255,0,.12)}
+    #crash{display:none;background:rgba(10,13,12,.62)}
+    #mute{position:absolute;right:max(22px,env(safe-area-inset-right));bottom:max(23px,env(safe-area-inset-bottom));width:38px;height:38px;border:1px solid rgba(255,255,255,.25);border-radius:50%;pointer-events:auto;display:grid;place-items:center;color:#fff;font-size:15px;background:rgba(10,13,12,.35)}
+    .mobile{position:absolute;bottom:max(34px,env(safe-area-inset-bottom));width:78px;height:78px;border:1px solid rgba(255,255,255,.18);border-radius:50%;display:none;align-items:center;justify-content:center;font-size:24px;font-weight:900;color:#fff;background:rgba(12,15,14,.28);pointer-events:auto;user-select:none}#leftBtn{left:max(20px,env(safe-area-inset-left))}#rightBtn{right:max(20px,env(safe-area-inset-right))}
+    @media(pointer:coarse),(max-width:700px){.mobile{display:flex}#boost{bottom:max(125px,env(safe-area-inset-bottom))}#hint{display:none}}
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div class="top"><div class="brand">Velo<b>cità</b></div><div class="speed"><span>SPEED</span><b id="speed">000</b> KM/H</div></div>
+    <div id="distance">DISTANCE<b id="meters">0 m</b></div>
+    <div id="hint">←  →  STEER &nbsp;&nbsp;•&nbsp;&nbsp; HOLD SPACE FOR BOOST</div>
+    <div id="boost"><i id="boostBar"></i></div>
+    <button id="mute" aria-label="Toggle sound">♪</button>
+    <div id="leftBtn" class="mobile">‹</div><div id="rightBtn" class="mobile">›</div>
+    <div id="start"><div><h1>Night<br/><em>Run</em></h1><p>Thread the city. Own the road.</p><button id="go">Ride Now</button></div></div>
+    <div id="crash"><div><h1>Run<br/><em>Ended</em></h1><p id="final">0 meters</p><button id="again">Ride Again</button></div></div>
+  </div>
+<script>
+(()=>{
+'use strict';
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=0,H=0,DPR=1; function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);resize();
+const $=s=>document.querySelector(s),keys={};let running=false,crashed=false,x=0,speed=0,distance=0,boost=100,shake=0,flash=0,t=0,last=0,stars=[],objects=[];const audio={on:true,ctx:null};
+function beep(freq,dur=.08){if(!audio.on)return;if(!audio.ctx)audio.ctx=new(window.AudioContext||window.webkitAudioContext)();const o=audio.ctx.createOscillator(),g=audio.ctx.createGain();o.type='sawtooth';o.frequency.value=freq;g.gain.setValueAtTime(.018,audio.ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.ctx.currentTime+dur);o.connect(g).connect(audio.ctx.destination);o.start();o.stop(audio.ctx.currentTime+dur)}
+for(let i=0;i<90;i++)stars.push({x:Math.random(),y:Math.random()*.55,s:Math.random()*1.4+.3});
+for(let i=0;i<28;i++)objects.push(makeObject(i));
+function makeObject(i){let lane=(Math.floor(Math.random()*3)-1)*.48;return {z:90+i*34,lane,kind:Math.random()<.28?'coin':(Math.random()<.58?'barrier':'cone'),spin:Math.random()*6}}
+function reset(){x=0;speed=0;distance=0;boost=100;shake=0;flash=0;crashed=false;objects=[];for(let i=0;i<28;i++)objects.push(makeObject(i));$('crash').style.display='none';running=true;last=performance.now();}
+$('go').onclick=()=>{$('start').style.display='none';reset();beep(110,.12)};$('again').onclick=()=>reset();$('mute').onclick=()=>{audio.on=!audio.on;$('mute').textContent=audio.on?'♪':'×'};
+addEventListener('keydown',e=>{keys[e.key]=true;if(['ArrowLeft','ArrowRight',' ','a','A','d','D'].includes(e.key))e.prevent.preventDefault?.()});addEventListener('keyup',e=>keys[e.key]=false);
+function touch(id,dir){const el=$(id);el.addEventListener('pointerdown',e=>{e.preventDefault();keys[dir]=true});el.addEventListener('pointerup',()=>keys[dir]=false);el.addEventListener('pointercancel',()=>keys[dir]=false)}touch('#leftBtn','ArrowLeft');touch('#rightBtn','ArrowRight');
+function roadX(worldY,roadWidth){return W/2+roadWidth*(worldY/1.7)}
+function project(z,lane){const h=Math.max(.06,1-z/160);const y=H*.16+(1-h)*H*.82;const roadW=W*(.14+.72*(1-h));return{x:W/2+lane*roadW*.78,y,scale:.12+(1-h)*1.15,roadW}}
+function poly(points,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);ctx.closePath();ctx.fill()}
+function roundedRect(x,y,w,h,r,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function drawSky(){const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#0d181b');g.addColorStop(.55,'#263235');g.addColorStop(.57,'#7b806f');g.addColorStop(1,'#151817');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);ctx.fillStyle='#d9e3dc';ctx.globalAlpha=.65;for(const s of stars){ctx.globalAlpha=.2+s.s*.12;ctx.fillRect(s.x*W,s.y*H,s.s,s.s)}ctx.globalAlpha=1;
+// moon
+ctx.fillStyle='#d9e1d9';ctx.beginPath();ctx.arc(W*.78,H*.12,Math.min(W,H)*.035,0,Math.PI*2);ctx.fill();
+// distant silhouettes
+ctx.fillStyle='#1a2423';ctx.beginPath();ctx.moveTo(0,H*.48);for(let i=0;i<=12;i++){let bw=W/12,hh=30+((i*37)%85)*(H/900);ctx.lineTo(i*bw,H*.48-hh);ctx.lineTo((i+.55)*bw,H*.48-hh*.35)}ctx.lineTo(W,H*.48);ctx.lineTo(W,H*.62);ctx.lineTo(0,H*.62);ctx.fill();}
+function drawRoad(){const horizon=H*.36;ctx.fillStyle='#7a8076';ctx.fillRect(0,horizon,W,H-horizon);
+// road polygons
+poly([[W*.5-18,horizon],[W*.5+18,horizon],[W*.94,H],[W*.06,H]],'#171b1a');
+// shoulders
+poly([[W*.5-22,horizon],[W*.5-18,horizon],[W*.06,H],[W*.01,H]],'#b5b69b');poly([[W*.5+18,horizon],[W*.5+22,horizon],[W*.99,H],[W*.94,H]],'#b5b69b');
+// road segments
+for(let i=0;i<28;i++){let z=((i*32-t*speed*.13)%900+900)%900;let p1=project(160-z/5.625,0),p2=project(160-(z+18)/5.625,0);if(p1.y<p2.y&&p1.y>horizon){ctx.fillStyle=i%2?'#1a1f1d':'#1d2220';ctx.beginPath();ctx.moveTo(W/2-p1.roadW,p1.y);ctx.lineTo(W/2+p1.roadW,p1.y);ctx.lineTo(W/2+p2.roadW,p2.y);ctx.lineTo(W/2-p2.roadW,p2.y);ctx.fill()}}
+// lane lines
+for(let lane=-.5;lane<=.5;lane+=1){for(let i=0;i<14;i++){let z=((i*22-t*speed*.09)%308+308)%308;let p=project(160-z/1.925,lane),q=project(150-z/1.925,lane);if(p.y>horizon){ctx.strokeStyle='rgba(224,224,205,.72)';ctx.lineWidth=Math.max(1,p.scale*3);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke()}}}
+// roadside posts
+for(let i=0;i<16;i++){let z=((i*38-t*speed*.11)%608+608)%608;for(let side of [-1,1]){let p=project(160-z/3.8,side*1.18);if(p.y>horizon){ctx.fillStyle='#d8ddc9';ctx.fillRect(p.x-p.scale*3,p.y-p.scale*38,p.scale*6,p.scale*38);ctx.fillStyle='#dfff00';ctx.fillRect(p.x-p.scale*4,p.y-p.scale*33,p.scale*8,p.scale*5)}}}}
+function drawObject(o){if(o.z<4||o.z>155)return;let p=project(o.z,o.lane);let s=p.scale;if(o.kind==='coin'){ctx.save();ctx.translate(p.x,p.y-s*38);ctx.scale(.55+Math.abs(Math.sin(t*4+o.spin))*0.45,1);ctx.fillStyle='#dfff00';ctx.beginPath();ctx.arc(0,0,s*13,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2*s;ctx.stroke();ctx.restore();}else if(o.kind==='barrier'){ctx.save();ctx.translate(p.x,p.y);roundedRect(-s*26,-s*18,s*52,s*18,s*3,'#d9ddd5');ctx.fillStyle='#ffb000';for(let i=-2;i<=2;i+=2)poly([[i*s*8-s*5,-s*17],[i*s*8+s*5,-s*17],[i*s*8+s*11,-s*1],[i*s*8+s*1,-s*1]],'#2b302d');ctx.restore();}else{ctx.save();ctx.translate(p.x,p.y);poly([[-s*10,0],[0,-s*42],[s*10,0]],'#f15a35');ctx.fillStyle='#fff';poly([[-s*6,-s*19],[0,-s*34],[s*6,-s*19]],'#eee');ctx.restore();}}
+function drawBike(){const cx=W/2+x*W*.22,cy=H*.84;const lean=x*.28;ctx.save();ctx.translate(cx,cy);ctx.rotate(lean);const sc=Math.max(.72,Math.min(1.25,H/800));ctx.scale(sc,sc);
+// shadow
+ctx.fillStyle='rgba(0,0,0,.38)';ctx.beginPath();ctx.ellipse(0,8,72,16,0,0,Math.PI*2);ctx.fill();
+// wheels
+for(let wy of [-78,82]){ctx.fillStyle='#090b0b';ctx.beginPath();ctx.ellipse(0,wy,30,52,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#4d5551';ctx.lineWidth=4;ctx.stroke();ctx.strokeStyle='#aeb5ae';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(0,wy,20,42,0,0,Math.PI*2);ctx.stroke();ctx.strokeStyle='#8e978f';ctx.lineWidth=1;for(let a=0;a<10;a++){let ang=a*Math.PI/5+t*3;ctx.beginPath();ctx.moveTo(0,wy);ctx.lineTo(Math.sin(ang)*19,wy+Math.cos(ang)*40);ctx.stroke()}}
+// frame
+ctx.strokeStyle='#dfff00';ctx.lineWidth=9;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(0,-62);ctx.lineTo(-28,35);ctx.lineTo(21,38);ctx.lineTo(0,-62);ctx.moveTo(-28,35);ctx.lineTo(0,72);ctx.stroke();ctx.strokeStyle='#66716b';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(21,38);ctx.lineTo(0,72);ctx.stroke();
+// rider
+ctx.fillStyle='#171a19';ctx.beginPath();ctx.ellipse(0,-94,25,37,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#d5dad5';ctx.beginPath();ctx.ellipse(0,-137,19,22,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#111';ctx.fillRect(-19,-149,38,8);ctx.fillStyle='#dfff00';ctx.beginPath();ctx.moveTo(-24,-121);ctx.lineTo(-48,-70);ctx.lineTo(-39,-65);ctx.lineTo(-12,-100);ctx.fill();ctx.beginPath();ctx.moveTo(24,-121);ctx.lineTo(48,-70);ctx.lineTo(39,-65);ctx.lineTo(12,-100);ctx.fill();
+// handlebar
+ctx.strokeStyle='#1a1d1b';ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(-15,-72);ctx.lineTo(-42,-88);ctx.moveTo(15,-72);ctx.lineTo(42,-88);ctx.stroke();ctx.restore();}
+function crash(){if(crashed)return;crashed=true;running=false;shake=18;flash=1;beep(45,.35);$('final').textContent=Math.floor(distance)+' meters — best run';$('crash').style.display='flex'}
+function update(dt){if(!running)return;t+=dt;if(running){let steer=(keys.ArrowLeft||keys.a||keys.A?-1:0)+(keys.ArrowRight||keys.d||keys.D?1:0);x+=steer*dt*.72;x*=1-dt*.45;const boosting=(keys[' ']||keys.Shift)&&boost>1;x=Math.max(-1.25,Math.min(1.25,x));if(boosting){speed+=dt*95;boost-=dt*24}else speed-=dt*28;speed=Math.max(46,Math.min(boosting?230:175,speed));if(boosting){boost=Math.max(0,boost)}else boost=Math.min(100,boost+dt*9);distance+=speed*dt/3.6;
+for(const o of objects){o.z-=speed*dt*.055;if(o.z<-8){o.z+=155+Math.random()*100;o.lane=(Math.floor(Math.random()*3)-1)*.48;o.kind=Math.random()<.25?'coin':(Math.random()<.58?'barrier':'cone')};if(o.z<10&&o.z>3&&Math.abs(o.lane-x)<.27){if(o.kind==='coin'){boost=Math.min(100,boost+18);o.z+=200;beep(880,.07)}else crash()}}
+$('speed').textContent=String(Math.round(speed)).padStart(3,'0');$('meters').textContent=Math.floor(distance)+' m';$('boostBar').style.width=boost+'%';shake*=.88}}
+function frame(now){const dt=Math.min(.033,(now-last)/1000||0);last=now;update(dt);ctx.save();if(shake>1){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake)}drawSky();drawRoad();for(const o of [...objects].sort((a,b)=>b.z-a.z))drawObject(o);drawBike();ctx.restore();if(flash>0){ctx.fillStyle=`rgba(255,255,255,${flash})`;ctx.fillRect(0,0,W,H);flash-=.05}requestAnimationFrame(frame)}requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
